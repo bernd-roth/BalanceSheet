@@ -16,7 +16,7 @@ data class IncomeExpense(
     val location: Location = Location.Hollgasse_1_1,
     val comment: String = "",
     val createdAt: LocalDateTime? = null,
-    val taxable: Boolean = true,
+    val taxable: Boolean = false,
     val exportTo: ExportTo = ExportTo.auto,
     val isInfoOnly: Boolean = false,
     val originalIncome: Double? = null,

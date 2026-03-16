@@ -527,7 +527,7 @@ class MainViewModel(
                         inputIncome = "0",
                         inputExpense = "0",
                         inputComment = "",
-                        inputTaxable = true,
+                        inputTaxable = false,
                         inputInfoOnly = false,
                         isAddButtonEnabled = false
                     )}

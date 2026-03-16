@@ -23,7 +23,7 @@ data class MainUiState(
     val inputExpense: String = "0",
     val inputDate: String = "",
     val inputComment: String = "",
-    val inputTaxable: Boolean = true,
+    val inputTaxable: Boolean = false,
     val inputExportTo: ExportTo = ExportTo.auto,
     val inputInfoOnly: Boolean = false,
     val isAddButtonEnabled: Boolean = false,
