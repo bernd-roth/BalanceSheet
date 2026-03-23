@@ -282,7 +282,7 @@ class BalanceSheetRepository(private val baseUrl: String) {
             println("DEBUG: Entry data: income=${entry.income}, expense=${entry.expense}, date=${formattedDate}")
             println("DEBUG: Entry isInfoOnly=${entry.isInfoOnly}, taxable=${entry.taxable}, exportTo=${entry.exportTo.name}")
 
-            val formBody = FormBody.Builder()
+            val formBodyBuilder = FormBody.Builder()
                 .add("id", entry.id)
                 .add("orderdate", formattedDate)
                 .add("who", entry.who)
@@ -294,7 +294,14 @@ class BalanceSheetRepository(private val baseUrl: String) {
                 .add("taxable", entry.taxable.toString())
                 .add("export_to", entry.exportTo.name)
                 .add("is_info_only", entry.isInfoOnly.toString())
-                .build()
+
+            if (entry.originalCurrency != null) {
+                entry.originalIncome?.let { formBodyBuilder.add("original_income", it.toString()) }
+                entry.originalExpense?.let { formBodyBuilder.add("original_expense", it.toString()) }
+                formBodyBuilder.add("original_currency", entry.originalCurrency)
+            }
+
+            val formBody = formBodyBuilder.build()
 
             val response = makePutRequest(url, formBody)
             println("DEBUG: Update response: $response")
@@ -587,7 +594,10 @@ class BalanceSheetRepository(private val baseUrl: String) {
                 } catch (e: Exception) {
                     ExportTo.auto
                 },
-                isInfoOnly = item.optBoolean("is_info_only", false)
+                isInfoOnly = item.optBoolean("is_info_only", false),
+                originalIncome = item.optString("original_income", "").toDoubleOrNull(),
+                originalExpense = item.optString("original_expense", "").toDoubleOrNull(),
+                originalCurrency = item.optString("original_currency", "").ifEmpty { null }
             )
         } catch (e: Exception) {
             println("DEBUG: Error in parseEntryFromJson: ${e.message}")

@@ -86,8 +86,8 @@ fun AppNavigation(
                         mainViewModel.hideEntryDetails()
                         navigationActions.navigateBack()
                     },
-                    onSave = { id, date, person, location, income, expense, position, comment, taxable, exportTo, isInfoOnly ->
-                        mainViewModel.updateEntry(id, date, person, location, income, expense, position, comment, taxable, exportTo, isInfoOnly)
+                    onSave = { id, date, person, location, income, expense, position, comment, taxable, exportTo, isInfoOnly, originalIncome, originalExpense, originalCurrency ->
+                        mainViewModel.updateEntry(id, date, person, location, income, expense, position, comment, taxable, exportTo, isInfoOnly, originalIncome, originalExpense, originalCurrency)
                         mainViewModel.hideEntryDetails()
                         navigationActions.navigateBack()
                     }

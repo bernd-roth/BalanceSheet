@@ -116,7 +116,10 @@ def handle_incomexpense_all():
                 "created_at": created_at_str,
                 "taxable": incomeexpense.taxable,
                 "export_to": incomeexpense.export_to,
-                "is_info_only": incomeexpense.is_info_only
+                "is_info_only": incomeexpense.is_info_only,
+                "original_income": str(incomeexpense.original_income) if incomeexpense.original_income is not None else None,
+                "original_expense": str(incomeexpense.original_expense) if incomeexpense.original_expense is not None else None,
+                "original_currency": incomeexpense.original_currency
             }
 
             # Print each entry's serialized form
@@ -367,7 +370,10 @@ def handle_incomexpense_all_entries():
                 "created_at": created_at_str,
                 "taxable": incomeexpense.taxable,
                 "export_to": incomeexpense.export_to,
-                "is_info_only": incomeexpense.is_info_only
+                "is_info_only": incomeexpense.is_info_only,
+                "original_income": str(incomeexpense.original_income) if incomeexpense.original_income is not None else None,
+                "original_expense": str(incomeexpense.original_expense) if incomeexpense.original_expense is not None else None,
+                "original_currency": incomeexpense.original_currency
             })
         return {"message": "success", "incomeexpense": response}
 
@@ -403,6 +409,15 @@ def handle_incomeexpense_update(id):
             incomeexpense.export_to = request.form.get('export_to')
         if 'is_info_only' in request.form:
             incomeexpense.is_info_only = request.form.get('is_info_only').lower() == 'true'
+        if 'original_income' in request.form:
+            raw = request.form.get('original_income')
+            incomeexpense.original_income = Decimal(raw) if raw and raw != '' else None
+        if 'original_expense' in request.form:
+            raw = request.form.get('original_expense')
+            incomeexpense.original_expense = Decimal(raw) if raw and raw != '' else None
+        if 'original_currency' in request.form:
+            raw = request.form.get('original_currency')
+            incomeexpense.original_currency = raw if raw and raw != '' else None
 
         # Save the changes
         db.session.commit()

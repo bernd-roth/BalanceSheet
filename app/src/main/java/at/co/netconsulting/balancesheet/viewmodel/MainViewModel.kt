@@ -608,7 +608,10 @@ class MainViewModel(
         comment: String,
         taxable: Boolean,
         exportTo: String,
-        isInfoOnly: Boolean
+        isInfoOnly: Boolean,
+        originalIncome: Double? = null,
+        originalExpense: Double? = null,
+        originalCurrency: String? = null
     ) {
         viewModelScope.launch {
             try {
@@ -626,7 +629,10 @@ class MainViewModel(
                     comment = comment,
                     taxable = taxable,
                     exportTo = ExportTo.valueOf(exportTo),
-                    isInfoOnly = isInfoOnly
+                    isInfoOnly = isInfoOnly,
+                    originalIncome = originalIncome,
+                    originalExpense = originalExpense,
+                    originalCurrency = originalCurrency
                 )
 
                 val success = repository.updateEntry(entry)

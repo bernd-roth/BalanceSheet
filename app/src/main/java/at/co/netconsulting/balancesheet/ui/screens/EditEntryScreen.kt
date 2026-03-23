@@ -66,7 +66,7 @@ fun EditEntryScreen(
     entry: IncomeExpense,
     persons: List<String>,
     onNavigateBack: () -> Unit,
-    onSave: (String, String, String, String, String, String, String, String, Boolean, String, Boolean) -> Unit
+    onSave: (String, String, String, String, String, String, String, String, Boolean, String, Boolean, Double?, Double?, String?) -> Unit
 ) {
     // Form state
     var date by remember {
@@ -81,6 +81,35 @@ fun EditEntryScreen(
     var taxable by remember { mutableStateOf(entry.taxable) }
     var exportTo by remember { mutableStateOf(entry.exportTo.name) }
     var isInfoOnly by remember { mutableStateOf(entry.isInfoOnly) }
+
+    // Original currency state - user edits the original amount, EUR is recalculated
+    val hasOriginalCurrency = entry.originalCurrency != null
+    var originalIncome by remember { mutableStateOf(entry.originalIncome?.toString() ?: "0.0") }
+    var originalExpense by remember { mutableStateOf(entry.originalExpense?.toString() ?: "0.0") }
+    val originalCurrency = entry.originalCurrency
+
+    // Derive the exchange rate from stored original vs EUR amounts
+    val exchangeRate = remember(entry) {
+        if (entry.originalCurrency != null) {
+            val origAmount = entry.originalIncome?.takeIf { it > 0 } ?: entry.originalExpense?.takeIf { it > 0 }
+            val eurAmount = if ((entry.originalIncome ?: 0.0) > 0) entry.income else entry.expense
+            if (origAmount != null && origAmount > 0 && eurAmount > 0) {
+                eurAmount / origAmount
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        }
+    }
+
+    // Recalculate EUR whenever original amounts change
+    if (hasOriginalCurrency) {
+        val computedIncome = (originalIncome.toDoubleOrNull() ?: 0.0) * exchangeRate
+        val computedExpense = (originalExpense.toDoubleOrNull() ?: 0.0) * exchangeRate
+        income = "%.2f".format(computedIncome)
+        expense = "%.2f".format(computedExpense)
+    }
 
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -119,13 +148,27 @@ fun EditEntryScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Amount Card
-            AmountCard(
-                isIncome = isIncome,
-                income = income,
-                expense = expense,
-                onIncomeChange = { income = it },
-                onExpenseChange = { expense = it }
-            )
+            if (hasOriginalCurrency) {
+                OriginalCurrencyAmountCard(
+                    isIncome = isIncome,
+                    originalIncome = originalIncome,
+                    originalExpense = originalExpense,
+                    originalCurrency = originalCurrency!!,
+                    eurIncome = income,
+                    eurExpense = expense,
+                    exchangeRate = exchangeRate,
+                    onOriginalIncomeChange = { originalIncome = it },
+                    onOriginalExpenseChange = { originalExpense = it }
+                )
+            } else {
+                AmountCard(
+                    isIncome = isIncome,
+                    income = income,
+                    expense = expense,
+                    onIncomeChange = { income = it },
+                    onExpenseChange = { expense = it }
+                )
+            }
 
             // Details Card
             DetailsCard(
@@ -186,7 +229,10 @@ fun EditEntryScreen(
                             comment,
                             taxable,
                             exportTo,
-                            isInfoOnly
+                            isInfoOnly,
+                            if (hasOriginalCurrency) originalIncome.toDoubleOrNull() else null,
+                            if (hasOriginalCurrency) originalExpense.toDoubleOrNull() else null,
+                            originalCurrency
                         )
                     },
                     modifier = Modifier.weight(1f)
@@ -256,6 +302,104 @@ private fun AmountCard(
                     onValueChange = onExpenseChange,
                     label = { Text("Expense") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OriginalCurrencyAmountCard(
+    isIncome: Boolean,
+    originalIncome: String,
+    originalExpense: String,
+    originalCurrency: String,
+    eurIncome: String,
+    eurExpense: String,
+    exchangeRate: Double,
+    onOriginalIncomeChange: (String) -> Unit,
+    onOriginalExpenseChange: (String) -> Unit
+) {
+    val accentColor = if (isIncome) IncomeGreen else ExpenseRed
+    val backgroundColor = if (isIncome) IncomeGreenLight else ExpenseRedLight
+
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = backgroundColor)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Text(
+                text = "AMOUNT ($originalCurrency)",
+                style = MaterialTheme.typography.labelMedium,
+                color = accentColor,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Editable original currency fields
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = originalIncome,
+                    onValueChange = onOriginalIncomeChange,
+                    label = { Text("Income ($originalCurrency)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = originalExpense,
+                    onValueChange = onOriginalExpenseChange,
+                    label = { Text("Expense ($originalCurrency)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Divider()
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Exchange rate info
+            Text(
+                text = "Exchange Rate: 1 $originalCurrency = ${"%.4f".format(exchangeRate)} EUR",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Converted EUR amounts (read-only)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = eurIncome,
+                    onValueChange = { },
+                    label = { Text("Income (EUR)") },
+                    readOnly = true,
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = eurExpense,
+                    onValueChange = { },
+                    label = { Text("Expense (EUR)") },
+                    readOnly = true,
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
