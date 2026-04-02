@@ -228,7 +228,7 @@ class MainViewModel(
 
     private fun updateLivePreview() {
         val state = _uiState.value
-        if (state.cachedExchangeRate <= 0.0 || state.currentCurrency == state.defaultCurrencyDisplay) {
+        if (state.skipCurrencyConversion || state.cachedExchangeRate <= 0.0 || state.currentCurrency == state.defaultCurrencyDisplay) {
             _uiState.update { it.copy(livePreviewAmount = 0.0) }
             return
         }
@@ -356,6 +356,11 @@ class MainViewModel(
         _uiState.update { it.copy(inputInfoOnly = value) }
     }
 
+    fun onSkipCurrencyConversionChanged(value: Boolean) {
+        _uiState.update { it.copy(skipCurrencyConversion = value) }
+        updateLivePreview()
+    }
+
     private fun validateInputs() {
         val state = _uiState.value
         val income = state.inputIncome.toDoubleOrNull() ?: 0.0
@@ -379,6 +384,13 @@ class MainViewModel(
                 _uiState.update { it.copy(isLoading = true) }
 
                 val state = _uiState.value
+
+                // If user chose to skip currency conversion, proceed directly
+                if (state.skipCurrencyConversion) {
+                    proceedWithAddEntry()
+                    return@launch
+                }
+
                 val income = state.inputIncome.toDoubleOrNull() ?: 0.0
                 val expense = state.inputExpense.toDoubleOrNull() ?: 0.0
 
@@ -465,33 +477,36 @@ class MainViewModel(
                 val originalExpense = if (expense > 0) expense else null
                 var originalCurrency: String? = null
 
-                // Get current location
-                val location = locationService.getCurrentLocation()
+                // Only convert if user hasn't opted to skip conversion
+                if (!state.skipCurrencyConversion) {
+                    // Get current location
+                    val location = locationService.getCurrentLocation()
 
-                if (location != null) {
-                    val (latitude, longitude) = location
+                    if (location != null) {
+                        val (latitude, longitude) = location
 
-                    // Get country and currency based on location
-                    val countryCurrency = locationService.getCountryCurrencyFromLocation(latitude, longitude)
+                        // Get country and currency based on location
+                        val countryCurrency = locationService.getCountryCurrencyFromLocation(latitude, longitude)
 
-                    if (countryCurrency != null) {
-                        val (country, localCurrency) = countryCurrency
+                        if (countryCurrency != null) {
+                            val (country, localCurrency) = countryCurrency
 
-                        // Convert income/expense if currencies are different
-                        if (localCurrency.isNotEmpty() && localCurrency != defaultCurrency) {
-                            originalCurrency = localCurrency
+                            // Convert income/expense if currencies are different
+                            if (localCurrency.isNotEmpty() && localCurrency != defaultCurrency) {
+                                originalCurrency = localCurrency
 
-                            if (income > 0) {
-                                val convertedIncome = currencyService.convertCurrency(income, localCurrency, defaultCurrency)
-                                if (convertedIncome != null) {
-                                    income = convertedIncome
+                                if (income > 0) {
+                                    val convertedIncome = currencyService.convertCurrency(income, localCurrency, defaultCurrency)
+                                    if (convertedIncome != null) {
+                                        income = convertedIncome
+                                    }
                                 }
-                            }
 
-                            if (expense > 0) {
-                                val convertedExpense = currencyService.convertCurrency(expense, localCurrency, defaultCurrency)
-                                if (convertedExpense != null) {
-                                    expense = convertedExpense
+                                if (expense > 0) {
+                                    val convertedExpense = currencyService.convertCurrency(expense, localCurrency, defaultCurrency)
+                                    if (convertedExpense != null) {
+                                        expense = convertedExpense
+                                    }
                                 }
                             }
                         }
@@ -529,7 +544,8 @@ class MainViewModel(
                         inputComment = "",
                         inputTaxable = false,
                         inputInfoOnly = false,
-                        isAddButtonEnabled = false
+                        isAddButtonEnabled = false,
+                        skipCurrencyConversion = false
                     )}
                     // Refresh data
                     refreshData()

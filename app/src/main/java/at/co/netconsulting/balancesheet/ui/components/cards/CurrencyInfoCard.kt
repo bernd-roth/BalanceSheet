@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Divider
@@ -41,6 +42,8 @@ fun CurrencyInfoCard(
     cachedExchangeRate: Double,
     inputIncome: String,
     inputExpense: String,
+    skipCurrencyConversion: Boolean,
+    onSkipCurrencyConversionChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val needsConversion = currentCurrency.isNotEmpty() && currentCurrency != defaultCurrency
@@ -139,6 +142,33 @@ fun CurrencyInfoCard(
                             else
                                 MaterialTheme.colorScheme.error
                         )
+                    }
+                }
+
+                // Skip conversion checkbox
+                AnimatedVisibility(
+                    visible = needsConversion,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = skipCurrencyConversion,
+                                onCheckedChange = onSkipCurrencyConversionChanged
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Skip conversion (keep $currentCurrency, do not convert to $defaultCurrency)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
 

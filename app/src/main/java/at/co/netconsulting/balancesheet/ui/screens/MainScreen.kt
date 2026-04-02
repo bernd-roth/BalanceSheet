@@ -111,7 +111,9 @@ fun MainScreen(
                     livePreviewIsIncome = uiState.livePreviewIsIncome,
                     cachedExchangeRate = uiState.cachedExchangeRate,
                     inputIncome = uiState.inputIncome,
-                    inputExpense = uiState.inputExpense
+                    inputExpense = uiState.inputExpense,
+                    skipCurrencyConversion = uiState.skipCurrencyConversion,
+                    onSkipCurrencyConversionChanged = viewModel::onSkipCurrencyConversionChanged
                 )
 
                 // Expandable Entry Form Card

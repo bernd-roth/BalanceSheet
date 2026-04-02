@@ -51,5 +51,6 @@ data class MainUiState(
     val isLocationDetecting: Boolean = false,
     val cachedExchangeRate: Double = 0.0,
     val livePreviewAmount: Double = 0.0,
-    val livePreviewIsIncome: Boolean = true
+    val livePreviewIsIncome: Boolean = true,
+    val skipCurrencyConversion: Boolean = false
 )
