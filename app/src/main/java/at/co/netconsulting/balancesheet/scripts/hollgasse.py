@@ -43,6 +43,7 @@ TEMPLATE_CATEGORIES = [
     'klimaanlage',
     'rechtsschutzversicherung',
     'steuerberater',
+    'kleinmaterial',
     'bank',
     'rechts_und_beratungskosten'
 ]
@@ -80,11 +81,13 @@ def get_category_column(position, comment, export_to='auto'):
         'internet': 'internet',
         'klimaanlage': 'klimaanlage',
         'obs haushaltsabgabe': 'obs haushaltsabgabe',
+        'obs-haushaltsabgabe': 'obs haushaltsabgabe',
         'rechtsschutzversicherung': 'rechtsschutzversicherung',
         'steuerberater': 'steuerberater',
         'bank': 'bank',
         'rechts -und beratungskosten': 'rechts_und_beratungskosten',
-        'rechts_und_beratungskosten': 'rechts_und_beratungskosten'
+        'rechts_und_beratungskosten': 'rechts_und_beratungskosten',
+        'shop': 'kleinmaterial'
     }
 
     # Special handling for generic "versicherung" - check comment for specific insurance type
