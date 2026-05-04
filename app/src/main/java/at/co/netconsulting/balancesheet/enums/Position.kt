@@ -11,6 +11,7 @@ enum class Position(val displayName: String) {
     einkommen("Einkommen"),
     essen("Essen"),
     fachliteratur("Fachliteratur"),
+    finanzamt("Finanzamt"),
     fortbildung("Fortbildung"),
     freizeit("Freizeit"),
     hausverwaltung("Hausverwaltung"),
