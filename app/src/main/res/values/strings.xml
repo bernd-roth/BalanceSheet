@@ -26,6 +26,13 @@
     <string name="error_add_operation">Error add operation</string>
     <string name="error_fetch_operation">Error fetch operation</string>
 
+    <!-- offline synchronization -->
+    <plurals name="pending_changes_title">
+        <item quantity="one">%d change waiting to sync</item>
+        <item quantity="other">%d changes waiting to sync</item>
+    </plurals>
+    <string name="pending_changes_description">Saved on this device. It will be sent automatically when a connection is available.</string>
+
     <!--general strings-->
     <string name="general_placeholder">Placeholder</string>
     <string name="zero">0</string>

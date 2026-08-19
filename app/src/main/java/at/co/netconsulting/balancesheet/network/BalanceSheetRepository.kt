@@ -259,7 +259,7 @@ class BalanceSheetRepository(private val baseUrl: String) {
 
             val formBody = formBodyBuilder.build()
 
-            val response = makePostRequest(url, formBody)
+            makePostRequest(url, formBody)
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -331,8 +331,13 @@ class BalanceSheetRepository(private val baseUrl: String) {
             .get()
             .build()
 
-        val response = client.newCall(request).execute()
-        return response.body?.string() ?: ""
+        return client.newCall(request).execute().use { response ->
+            val body = response.body?.string() ?: ""
+            if (!response.isSuccessful) {
+                throw IOException("HTTP ${response.code} ${response.message}: $body")
+            }
+            body
+        }
     }
 
     /**
@@ -344,8 +349,16 @@ class BalanceSheetRepository(private val baseUrl: String) {
             .post(formBody)
             .build()
 
-        val response = client.newCall(request).execute()
-        return response.body?.string() ?: ""
+        return client.newCall(request).execute().use { response ->
+            val body = response.body?.string() ?: ""
+            // The add endpoint returns 409 when a transaction ID was already
+            // processed. That means a previous attempt succeeded and the
+            // idempotent outbox item can safely be removed.
+            if (!response.isSuccessful && response.code != 409) {
+                throw IOException("HTTP ${response.code} ${response.message}: $body")
+            }
+            body
+        }
     }
 
     /**
@@ -357,8 +370,13 @@ class BalanceSheetRepository(private val baseUrl: String) {
             .put(formBody)
             .build()
 
-        val response = client.newCall(request).execute()
-        return response.body?.string() ?: ""
+        return client.newCall(request).execute().use { response ->
+            val body = response.body?.string() ?: ""
+            if (!response.isSuccessful) {
+                throw IOException("HTTP ${response.code} ${response.message}: $body")
+            }
+            body
+        }
     }
 
     /**

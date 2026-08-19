@@ -15,20 +15,23 @@ import at.co.netconsulting.balancesheet.enums.Position
 import at.co.netconsulting.balancesheet.network.BalanceSheetRepository
 import at.co.netconsulting.balancesheet.location.LocationService
 import at.co.netconsulting.balancesheet.currency.CurrencyConversionService
+import at.co.netconsulting.balancesheet.sync.OfflineSyncScheduler
+import at.co.netconsulting.balancesheet.sync.PendingWriteStore
 import at.co.netconsulting.general.StaticFields
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import at.co.netconsulting.balancesheet.widget.BalanceSheetWidget
 import androidx.glance.appwidget.updateAll
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class MainViewModel(
@@ -45,6 +48,7 @@ class MainViewModel(
 
     private val locationService = LocationService(context, openCageApiKey)
     private val currencyService = CurrencyConversionService(exchangeRateApiKey)
+    private val pendingWriteStore = PendingWriteStore(context)
 
     // Using getter/setter pattern to avoid JVM signature clash with updatePersons
     private val _personsList = mutableStateOf(listOf<String>())
@@ -53,6 +57,8 @@ class MainViewModel(
     private val defaultCurrency get() = sharedPrefs.getString(StaticFields.SP_DEFAULT_CURRENCY, "EUR")?.takeIf { it.isNotEmpty() } ?: "EUR"
 
     init {
+        val initialPendingOperationCount = pendingWriteStore.pendingCount()
+
         // Set current date in the input field
         val currentDate = LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
 
@@ -75,8 +81,23 @@ class MainViewModel(
             availablePositions = initialPositions,
             availableLocations = initialLocations,
             selectedPosition = validPosition,
-            defaultCurrencyDisplay = defaultCurrency
+            defaultCurrencyDisplay = defaultCurrency,
+            pendingOperationCount = initialPendingOperationCount
         ) }
+
+        if (initialPendingOperationCount > 0) {
+            schedulePendingWrites()
+        }
+
+        viewModelScope.launch {
+            pendingWriteStore.observePendingCount().collect { pendingCount ->
+                val previousCount = _uiState.value.pendingOperationCount
+                _uiState.update { it.copy(pendingOperationCount = pendingCount) }
+                if (previousCount > 0 && pendingCount == 0) {
+                    refreshData()
+                }
+            }
+        }
 
         refreshData()
         detectCurrentLocation()
@@ -393,6 +414,25 @@ class MainViewModel(
 
                 val income = state.inputIncome.toDoubleOrNull() ?: 0.0
                 val expense = state.inputExpense.toDoubleOrNull() ?: 0.0
+                val originalAmount = if (income > 0) income else expense
+                val isIncome = income > 0
+
+                // Prefer the rate already shown in the live preview. Besides
+                // avoiding a second request, this guarantees that confirmation
+                // and the queued entry use the exact same conversion snapshot.
+                if (state.currentCurrency.isNotEmpty() &&
+                    state.currentCurrency != defaultCurrency &&
+                    state.cachedExchangeRate > 0.0
+                ) {
+                    showCurrencyConversion(
+                        country = state.currentCountry,
+                        localCurrency = state.currentCurrency,
+                        originalAmount = originalAmount,
+                        convertedAmount = originalAmount * state.cachedExchangeRate,
+                        isIncome = isIncome
+                    )
+                    return@launch
+                }
 
                 // Get current location
                 val location = locationService.getCurrentLocation()
@@ -408,9 +448,6 @@ class MainViewModel(
 
                         // Check if currencies are different and show confirmation dialog
                         if (localCurrency.isNotEmpty() && localCurrency != defaultCurrency) {
-                            val originalAmount = if (income > 0) income else expense
-                            val isIncome = income > 0
-
                             val convertedAmount = currencyService.convertCurrency(
                                 originalAmount,
                                 localCurrency,
@@ -418,22 +455,38 @@ class MainViewModel(
                             )
 
                             if (convertedAmount != null) {
-                                val rate = convertedAmount / originalAmount
-
-                                _uiState.update { it.copy(
-                                    isLoading = false,
-                                    showCurrencyConversionDialog = true,
-                                    detectedCurrency = localCurrency,
-                                    detectedCountry = country,
+                                showCurrencyConversion(
+                                    country = country,
+                                    localCurrency = localCurrency,
                                     originalAmount = originalAmount,
                                     convertedAmount = convertedAmount,
-                                    exchangeRate = rate,
                                     isIncome = isIncome
-                                )}
+                                )
                                 return@launch
                             }
+
+                            _uiState.update { it.copy(
+                                isLoading = false,
+                                errorMessage = "Currency conversion is unavailable. The entry was not saved; retry later or select Skip conversion."
+                            ) }
+                            return@launch
+                        }
+
+                        if (localCurrency == defaultCurrency) {
+                            // Location lookup confirms that the input already
+                            // uses the configured default currency.
+                            proceedWithAddEntry()
+                            return@launch
                         }
                     }
+                }
+
+                if (state.currentCurrency.isNotEmpty() && state.currentCurrency != defaultCurrency) {
+                    _uiState.update { it.copy(
+                        isLoading = false,
+                        errorMessage = "Currency conversion is unavailable. The entry was not saved; retry later or select Skip conversion."
+                    ) }
+                    return@launch
                 }
 
                 // If no conversion needed, proceed directly
@@ -448,8 +501,31 @@ class MainViewModel(
     }
 
     fun confirmCurrencyConversion() {
-        proceedWithAddEntry()
+        val state = _uiState.value
+        proceedWithAddEntry(
+            convertedAmount = state.convertedAmount,
+            convertedFromCurrency = state.detectedCurrency
+        )
         hideCurrencyConversionDialog()
+    }
+
+    private fun showCurrencyConversion(
+        country: String,
+        localCurrency: String,
+        originalAmount: Double,
+        convertedAmount: Double,
+        isIncome: Boolean
+    ) {
+        _uiState.update { it.copy(
+            isLoading = false,
+            showCurrencyConversionDialog = true,
+            detectedCurrency = localCurrency,
+            detectedCountry = country,
+            originalAmount = originalAmount,
+            convertedAmount = convertedAmount,
+            exchangeRate = convertedAmount / originalAmount,
+            isIncome = isIncome
+        ) }
     }
 
     fun hideCurrencyConversionDialog() {
@@ -463,54 +539,28 @@ class MainViewModel(
         )}
     }
 
-    private fun proceedWithAddEntry() {
+    private fun proceedWithAddEntry(
+        convertedAmount: Double? = null,
+        convertedFromCurrency: String? = null
+    ) {
         viewModelScope.launch {
             try {
                 _uiState.update { it.copy(isLoading = true) }
 
                 val state = _uiState.value
-                var income = state.inputIncome.toDoubleOrNull() ?: 0.0
-                var expense = state.inputExpense.toDoubleOrNull() ?: 0.0
-
-                // Capture original values before any conversion
-                val originalIncome = if (income > 0) income else null
-                val originalExpense = if (expense > 0) expense else null
-                var originalCurrency: String? = null
-
-                // Only convert if user hasn't opted to skip conversion
-                if (!state.skipCurrencyConversion) {
-                    // Get current location
-                    val location = locationService.getCurrentLocation()
-
-                    if (location != null) {
-                        val (latitude, longitude) = location
-
-                        // Get country and currency based on location
-                        val countryCurrency = locationService.getCountryCurrencyFromLocation(latitude, longitude)
-
-                        if (countryCurrency != null) {
-                            val (country, localCurrency) = countryCurrency
-
-                            // Convert income/expense if currencies are different
-                            if (localCurrency.isNotEmpty() && localCurrency != defaultCurrency) {
-                                originalCurrency = localCurrency
-
-                                if (income > 0) {
-                                    val convertedIncome = currencyService.convertCurrency(income, localCurrency, defaultCurrency)
-                                    if (convertedIncome != null) {
-                                        income = convertedIncome
-                                    }
-                                }
-
-                                if (expense > 0) {
-                                    val convertedExpense = currencyService.convertCurrency(expense, localCurrency, defaultCurrency)
-                                    if (convertedExpense != null) {
-                                        expense = convertedExpense
-                                    }
-                                }
-                            }
-                        }
-                    }
+                val inputIncome = state.inputIncome.toDoubleOrNull() ?: 0.0
+                val inputExpense = state.inputExpense.toDoubleOrNull() ?: 0.0
+                val hasConfirmedConversion = convertedAmount != null &&
+                    convertedFromCurrency?.isNotEmpty() == true
+                val income = if (hasConfirmedConversion && inputIncome > 0) {
+                    requireNotNull(convertedAmount)
+                } else {
+                    inputIncome
+                }
+                val expense = if (hasConfirmedConversion && inputExpense > 0) {
+                    requireNotNull(convertedAmount)
+                } else {
+                    inputExpense
                 }
 
                 // Format the date from DD/MM/YYYY to LocalDate
@@ -528,33 +578,32 @@ class MainViewModel(
                     taxable = state.inputTaxable,
                     exportTo = state.inputExportTo,
                     isInfoOnly = state.inputInfoOnly,
-                    originalIncome = if (originalCurrency != null) originalIncome else null,
-                    originalExpense = if (originalCurrency != null) originalExpense else null,
-                    originalCurrency = originalCurrency
+                    originalIncome = if (hasConfirmedConversion && inputIncome > 0) inputIncome else null,
+                    originalExpense = if (hasConfirmedConversion && inputExpense > 0) inputExpense else null,
+                    originalCurrency = if (hasConfirmedConversion) convertedFromCurrency else null
                 )
 
-                val transactionId = "${System.currentTimeMillis()}-${UUID.randomUUID().toString().substring(0, 8)}"
-                val success = repository.addEntry(entry, transactionId)
-
-                if (success) {
-                    // Reset form
-                    _uiState.update { it.copy(
-                        inputIncome = "0",
-                        inputExpense = "0",
-                        inputComment = "",
-                        inputTaxable = false,
-                        inputInfoOnly = false,
-                        isAddButtonEnabled = false,
-                        skipCurrencyConversion = false
-                    )}
-                    // Refresh data
-                    refreshData()
-                } else {
-                    _uiState.update { it.copy(
-                        isLoading = false,
-                        errorMessage = "Failed to add entry"
-                    )}
+                val transactionId = repository.generateTransactionId()
+                val pendingCount = withContext(Dispatchers.IO) {
+                    pendingWriteStore.enqueueAdd(entry, transactionId)
+                    pendingWriteStore.pendingCount()
                 }
+                // The form can be cleared as soon as the durable local commit
+                // succeeds. WorkManager owns delivery from this point onward.
+                _uiState.update { it.copy(
+                    inputIncome = "0",
+                    inputExpense = "0",
+                    inputComment = "",
+                    inputTaxable = false,
+                    inputInfoOnly = false,
+                    isAddButtonEnabled = false,
+                    skipCurrencyConversion = false,
+                    isLoading = false,
+                    errorMessage = null,
+                    showRetryButton = false,
+                    pendingOperationCount = pendingCount
+                )}
+                schedulePendingWrites()
             } catch (e: Exception) {
                 _uiState.update { it.copy(
                     isLoading = false,
@@ -651,19 +700,22 @@ class MainViewModel(
                     originalCurrency = originalCurrency
                 )
 
-                val success = repository.updateEntry(entry)
-
-                if (success) {
-                    _uiState.update { it.copy(
-                        showDialog = false,
-                        selectedEntry = null
-                    )}
-                    refreshData()
-                } else {
-                    _uiState.update { it.copy(
-                        errorMessage = "Failed to update entry"
-                    )}
+                val pendingCount = withContext(Dispatchers.IO) {
+                    pendingWriteStore.enqueueUpdate(entry)
+                    pendingWriteStore.pendingCount()
                 }
+                _uiState.update { current ->
+                    current.copy(
+                        entries = current.entries.map { if (it.id == entry.id) entry else it },
+                        recentEntries = current.recentEntries.map { if (it.id == entry.id) entry else it },
+                        showDialog = false,
+                        selectedEntry = null,
+                        errorMessage = null,
+                        showRetryButton = false,
+                        pendingOperationCount = pendingCount
+                    )
+                }
+                schedulePendingWrites()
             } catch (e: Exception) {
                 _uiState.update { it.copy(
                     errorMessage = "Failed to update entry: ${e.localizedMessage}"
@@ -731,6 +783,17 @@ class MainViewModel(
     }
     fun clearErrorMessage() {
         _uiState.update { it.copy(errorMessage = null, showRetryButton = false) }
+    }
+
+    private fun schedulePendingWrites() {
+        try {
+            OfflineSyncScheduler.schedule(context)
+        } catch (e: Exception) {
+            _uiState.update { it.copy(
+                errorMessage = "The change is saved on this device, but automatic sync could not be scheduled: ${e.localizedMessage}",
+                showRetryButton = false
+            ) }
+        }
     }
 
     fun loadData() {

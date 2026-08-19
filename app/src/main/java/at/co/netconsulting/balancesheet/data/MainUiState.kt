@@ -30,6 +30,7 @@ data class MainUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val showRetryButton: Boolean = false,
+    val pendingOperationCount: Int = 0,
     val selectedEntry: IncomeExpense? = null,
     val showDialog: Boolean = false,
     val showEntriesListDialog: Boolean = false,
