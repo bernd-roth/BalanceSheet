@@ -466,7 +466,7 @@ class BalanceSheetRepository(private val baseUrl: String) {
     /**
      * Parse a single entry from a JSON object.
      */
-    private fun parseEntryFromJson(item: JSONObject): IncomeExpense {
+    internal fun parseEntryFromJson(item: JSONObject): IncomeExpense {
         try {
             // Debug: Print all keys in the JSON object
             println("DEBUG: All JSON keys: ${item.keys().asSequence().toList()}")
@@ -615,7 +615,7 @@ class BalanceSheetRepository(private val baseUrl: String) {
                 isInfoOnly = item.optBoolean("is_info_only", false),
                 originalIncome = item.optString("original_income", "").toDoubleOrNull(),
                 originalExpense = item.optString("original_expense", "").toDoubleOrNull(),
-                originalCurrency = item.optString("original_currency", "").ifEmpty { null }
+                originalCurrency = (item.opt("original_currency") as? String)?.takeIf { it.isNotBlank() }
             )
         } catch (e: Exception) {
             println("DEBUG: Error in parseEntryFromJson: ${e.message}")
